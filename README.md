@@ -6,11 +6,11 @@
 <p align="center">MolinX Team</p>
 
 <p align="center">
-  <a href="https://molinx.com/research/neso"><b>Homepage</b></a>
+  <a href="https://molinx.com/research/neso"><b>🌐 Homepage</b></a>
   &nbsp;|&nbsp;
-  <a href="./assets/neso-technical-report.pdf"><b>Paper</b></a>
+  <a href="./assets/neso-technical-report.pdf"><b>📄 Paper</b></a>
   &nbsp;|&nbsp;
-  <a href="https://huggingface.co/molinxai/Neso"><b>Hugging Face</b></a>
+  <a href="https://huggingface.co/molinxai/Neso"><b>🤗 Hugging Face</b></a>
 </p>
 
 > **Code release coming soon.**
