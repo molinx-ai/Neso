@@ -1,7 +1,17 @@
-<h1 align="center">Neso</h1>
+<h1 align="center">
+  <img src="./assets/neso-logo.png" alt="Neso" width="600">
+</h1>
 
 <p align="center"><em>Unlocking Robot-Use Capability in LLMs Efficiently via Reinforcement Learning</em></p>
 <p align="center">MolinX Team</p>
+
+<p align="center">
+  <a href="https://molinx.com/research/neso"><b>Homepage</b></a>
+  &nbsp;|&nbsp;
+  <a href="./assets/neso-technical-report.pdf"><b>Paper</b></a>
+  &nbsp;|&nbsp;
+  <a href="https://huggingface.co/molinxai/Neso"><b>Hugging Face</b></a>
+</p>
 
 > **Code release coming soon.**
 
