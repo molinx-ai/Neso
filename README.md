@@ -148,7 +148,7 @@ See the [technical report](./assets/neso-technical-report.pdf) for evaluation pr
 
 ## Acknowledgement
 
-Our Neso is built on top of [Qwen3.5](https://qwen.ai/blog?id=qwen3.5), [Qwen3.8](https://qwen.ai/blog?id=qwen3.8), [slime](https://github.com/THUDM/slime), [LIBERO](https://libero-project.github.io/main.html), [MuJoCo ](https://github.com/google-deepmind/mujoco) and [SGLang](https://github.com/sgl-project/sglang). We sincerely appreciate their open-source efforts.
+Our Neso is built on top of [Qwen3.5](https://qwen.ai/blog?id=qwen3.5), [Qwen3.8](https://qwen.ai/blog?id=qwen3.8), [slime](https://github.com/THUDM/slime), [LIBERO](https://libero-project.github.io/main.html), [MuJoCo](https://github.com/google-deepmind/mujoco) and [SGLang](https://github.com/sgl-project/sglang). We sincerely appreciate their open-source efforts.
 
 ## Citation
 
