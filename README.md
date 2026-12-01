@@ -40,7 +40,7 @@ Training runs on **32 NVIDIA H20 GPUs**; H100-equivalent GPU-hours are calculate
 ## Models
 
 | Model | Base model | Post-training |
-| --- | --- | --- |
+| ----- | --- | --- |
 | [Neso-4B](https://huggingface.co/molinx-ai/Neso-4B) | Qwen3.5-4B | Supervised distillation on approximately 18K successful 27B rollouts, then on-policy RL |
 | [Neso-27B](https://huggingface.co/molinx-ai/Neso-27B) | Qwen3.8-27B | On-policy RL in simulation |
 
