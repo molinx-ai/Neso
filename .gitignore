@@ -1,2 +1,10 @@
-
 .DS_Store
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+runs/
+plugins-built/

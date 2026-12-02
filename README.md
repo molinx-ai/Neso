@@ -146,6 +146,180 @@ Scores (%) are rounded to one decimal as in report Figure 9. The reported LiveCo
 
 See the [technical report](./assets/neso-technical-report.pdf) for evaluation protocols and limitations, and the [project homepage](https://molinx.com/research/neso/) for robot demonstrations.
 
+## Installation
+
+Use Python 3.12 and a Codex CLI with plugin/hook support:
+
+```bash
+git clone --recurse-submodules https://github.com/molinx-ai/Neso.git
+cd Neso
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+Core dependencies are in [requirements.txt](./requirements.txt). Install simulators and assets separately, following their upstream instructions:
+
+| Simulator | Installation | Environment variables |
+| --- | --- | --- |
+| LIBERO | [Upstream repository](https://github.com/Lifelong-Robot-Learning/LIBERO) | `LIBERO_PY_EXECUTABLE` |
+| RoboDojo | [Upstream repository](https://github.com/RoboDojo-Benchmark/RoboDojo) | `ROBODOJO_ROOT`, `ROBODOJO_PY_EXECUTABLE` |
+
+Set the interpreter variables to the corresponding simulator environment's Python executable; `--simulator-python` overrides them. Slime is pinned at `b2182cc5db977553455eb6e2e5c381eefbb35cfc` in `third_party/slime` and is only required by the Neso adapter.
+
+| Service | Port |
+| --- | --- |
+| SGLang | `18000` |
+| Neso adapter | `18001` |
+| Interactive robot MCP | `18002` |
+
+Examples bind to loopback. If changing a port, update its client URLs too. Rollout allocates its own MCP ports automatically.
+
+## Inference
+
+Two inference workflows are available: interactive use through Codex CLI/App, and batch rollout for evaluation. Both use Codex and robot MCP, with either a Neso checkpoint or an existing Codex model.
+
+### 1. Interactive inference with Codex CLI/App
+
+#### Start robot MCP
+
+Choose one configuration and edit its task and initial state. For LIBERO:
+
+```bash
+mkdir -p runs
+cat > runs/libero.mcp.json <<'JSON'
+{
+  "environment": "libero",
+  "init_kwargs": {"suite": "libero_spatial", "task": 0},
+  "reset_kwargs": {"init_state": 0}
+}
+JSON
+python -m tools.run_mcp_server --config runs/libero.mcp.json
+```
+
+For RoboDojo:
+
+```bash
+mkdir -p runs
+cat > runs/robodojo.mcp.json <<'JSON'
+{
+  "environment": "robodojo",
+  "init_kwargs": {"task": "stack_blocks", "eval_seed": 0, "process_config": {"reward_mode": "native_benchmark"}},
+  "reset_kwargs": {"layout_index": 0}
+}
+JSON
+python -m tools.run_mcp_server --config runs/robodojo.mcp.json
+```
+
+RoboDojo offers 42-task `native_benchmark` mode and ten-task physical v6 rules. The example selects native mode. Each server owns one episode; restart it for a fresh initial state.
+
+Copy the printed URL and token into `~/.codex/config.toml`. `ROBOT_MCP_TOKEN` can supply a fixed token; otherwise it is generated automatically.
+
+```toml
+[mcp_servers.robot]
+url = "http://127.0.0.1:18002/mcp"
+required = true
+tool_timeout_sec = 300
+
+[mcp_servers.robot.http_headers]
+Authorization = "Bearer REPLACE_WITH_MCP_SERVER_TOKEN"
+```
+
+#### Use a Neso checkpoint
+
+On a Linux GPU host, install the adapter dependencies and start SGLang:
+
+```bash
+git submodule update --init --recursive
+pip install -e '.[adapter]'
+pip install --no-deps -e ./third_party/slime
+python -m sglang.launch_server \
+  --model-path /path/to/neso-checkpoint --served-model-name Neso \
+  --host 127.0.0.1 --port 18000 --context-length 65536
+```
+
+In another terminal, start the adapter with the same checkpoint:
+
+```bash
+python -m tools.run_codex_adapter --hf-checkpoint /path/to/neso-checkpoint \
+  --sglang-url http://127.0.0.1:18000 --context-length 65536
+```
+
+Merge these model settings into the Codex configuration above. Put the top-level settings before any TOML tables:
+
+```toml
+model = "Neso"
+model_provider = "molinx"
+model_reasoning_effort = "medium"
+model_context_window = 65536
+model_auto_compact_token_limit = 57344
+
+[model_providers.molinx]
+name = "MolinX"
+base_url = "http://127.0.0.1:18001/v1"
+model_catalog_url = "http://127.0.0.1:18001/codex/models"
+experimental_bearer_token = "neso-local"
+wire_api = "responses"
+requires_openai_auth = false
+```
+
+Open Codex CLI/App and give it the task instruction, starting with `robot.init`. The request model ID is `Neso`; SGLang's `--served-model-name Neso-4B` or `Neso-27B` changes its display name. The `neso-local` token is a catalog-discovery placeholder, not authentication. Remove a conflicting local `model_catalog_json` setting if the remote catalog is not shown.
+
+| Model | Reasoning effort | Default |
+| --- | --- | --- |
+| Neso-27B | `low`, `medium`, `xhigh` | `medium` |
+| Neso-4B | `medium` | `medium` |
+
+Adapter defaults: `--max-context-images 512`, `--max-new-tokens 16384`, `--temperature 1.0`. `--record-dir` enables recordings. `--session-ttl 300` clears an interactive session after five minutes without a new request, including an active generation; `0` disables expiry. A later request with full history rebuilds the session. Rollout sessions are closed explicitly. Inspect `/neso/info` for the active configuration.
+
+#### Use an existing Codex model
+
+Keep your normal Codex model/provider settings and login, and add only the robot MCP configuration above. Start a new chat with the task instruction and call `robot.init` first. This mode needs neither SGLang nor the Neso adapter.
+
+### 2. Batch inference and evaluation with rollout
+
+Rollout manages robot MCP and Codex configuration automatically. For Neso, start SGLang and the adapter using the commands [above](#use-a-neso-checkpoint); the interactive MCP and Codex configuration steps are not needed.
+
+Generate LIBERO tasks using [generate_eval_tasks.py](./tools/generate_eval_tasks.py):
+
+```bash
+PYTHONPATH="$PWD" "$LIBERO_PY_EXECUTABLE" -m tools.generate_eval_tasks \
+  --suites libero_spatial libero_object libero_goal libero_10 \
+  --output datasets/libero-4x10x50.jsonl
+```
+
+Each task uses initial states `0–49`; use `--init-states 0 1 2` for a smaller subset. The output file must be new. Plus/PRO/Enhance variants require their own task assets and lists.
+
+Evaluate a Neso checkpoint with SGLang and the adapter already running:
+
+```bash
+python -m tools.run_rollout --tasks datasets/libero-4x10x50.jsonl \
+  --output runs/neso-libero --adapter-url http://127.0.0.1:18001
+```
+
+Or evaluate an OpenAI model through Codex:
+
+```bash
+python -m tools.run_rollout --tasks datasets/libero-4x10x50.jsonl \
+  --output runs/codex-libero --model YOUR_CODEX_MODEL \
+  --auth-file "$HOME/.codex/auth.json"
+```
+
+The runner creates and closes each episode's simulator, MCP server and temporary Codex home; **do not start a separate MCP server for rollout**. Output directories must be new. Common options are `--concurrency 1`, `--repeat 1`, `--timeout 1800`, `--tool-timeout 300`, and `--reasoning-effort medium`. Run `python -m tools.run_rollout --help` for all parameters.
+
+#### RoboDojo and geometry plugins
+
+`--pipeline raw` is the default when no pipeline is specified in the task row. `triangulation` and `rgbd-grounding` support both simulators. RoboDojo also supports the combined `rgbd-triangulation` pipeline **via task JSONL**, not the current `--pipeline` CLI choices:
+
+```json
+{"prompt":"Stack the blocks.","metadata":{"pipeline":"rgbd-triangulation","robot":{"environment":"robodojo","init_kwargs":{"task":"stack_blocks","eval_seed":0,"process_config":{"reward_mode":"native_benchmark"}},"reset_kwargs":{"layout_index":0}}}}
+```
+
+Save your RoboDojo rows to a JSONL file and pass it with `--tasks`; omit `--pipeline` to retain each row's choice. The runner enables the required depth/stereo sensors and installs the selected geometry capabilities. RoboDojo evaluation disables shell tools and stops at 240 counted actions; the episode timeout still applies.
+
+Build portable geometry plugins with `python -m tools.build_codex_plugins --output plugins-built`. Optional positional IDs select `triangulation` or `rgbd-grounding`. Interactive use also requires a private `$CODEX_HOME/robot/robot-capabilities.json` [connection descriptor](./harness/common/robot_common_runtime/config.py) and matching simulator sensor flags; rollout configures these automatically.
+
+
 ## Acknowledgement
 
 Our Neso is built on top of [Qwen3.5](https://qwen.ai/blog?id=qwen3.5), [Qwen3.8](https://qwen.ai/blog?id=qwen3.8), [slime](https://github.com/THUDM/slime), [LIBERO](https://libero-project.github.io/main.html), [MuJoCo](https://github.com/google-deepmind/mujoco) and [SGLang](https://github.com/sgl-project/sglang). We sincerely appreciate their open-source efforts.
