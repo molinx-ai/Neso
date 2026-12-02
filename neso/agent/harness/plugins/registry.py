@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 
@@ -66,8 +67,8 @@ def read_capability(name, root=None):
 def selection(ids, root=None):
     if not isinstance(ids, (list, tuple)) or any(not isinstance(name, str) for name in ids) or len(ids) != len(set(ids)):
         raise ValueError('plugins must be a list of unique capability IDs')
-    if len(ids) > 1:
-        raise ValueError('A pipeline can enable at most one robot capability plugin')
+    if len(ids) > 1 and set(ids) != {'rgbd-grounding', 'triangulation'}:
+        raise ValueError('Only the RGBD and triangulation capability pair may be combined')
     return [read_capability(name, root) for name in ids]
 
 
@@ -117,5 +118,38 @@ def options_for(ids, options=None, *, root=None, tool_timeout=None):
 def assemble_plugin(directory, destination):
     """Package the original native plugin with its registered dependencies and seal."""
     plugin_build.assemble(directory, destination, registry=REGISTRY)
+    shutil.copyfile(Path(bundle_seal.__file__), destination / 'seal.py')
+    bundle_seal.seal(destination)
+
+
+def assemble_capabilities(capabilities, destination):
+    """Install both original capability modules behind one robot MCP connection."""
+    if len(capabilities) == 1:
+        return assemble_plugin(capabilities[0].directory, destination)
+    ids = [cap.id for cap in capabilities]
+    if len(ids) != 2 or set(ids) != {'rgbd-grounding', 'triangulation'}:
+        raise ValueError('Only the RGBD and triangulation capability pair may be combined')
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    if any(destination.iterdir()):
+        raise ValueError('Plugin destination must be empty')
+    sources, hooks = {}, []
+    for capability in capabilities:
+        native = json.loads((capability.directory / '.codex-plugin/plugin.json').read_text())
+        # Codex discovers plugin hooks only from explicit relative paths.
+        hooks.extend("./" + path for path in native_hook_paths(native))
+        for name, source in plugin_build.package_sources(capability.directory, registry=REGISTRY).items():
+            if name == '.codex-plugin/plugin.json':
+                continue
+            if name in sources and sources[name].read_bytes() != source.read_bytes():
+                raise ValueError('Conflicting capability package path: ' + name)
+            sources[name] = source
+    plugin_build.copy_sources(sources, destination)
+    manifest = {'name': 'rgbd-triangulation', 'version': '1.0.0',
+                'description': 'RGBD and triangulation tools for the same RoboDojo observation.',
+                'skills': './skills/', 'mcpServers': './.mcp.json', 'hooks': hooks}
+    path = destination / '.codex-plugin/plugin.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest, indent=2) + '\n')
     shutil.copyfile(Path(bundle_seal.__file__), destination / 'seal.py')
     bundle_seal.seal(destination)

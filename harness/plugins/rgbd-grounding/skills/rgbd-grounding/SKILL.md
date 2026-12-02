@@ -1,0 +1,20 @@
+---
+name: rgbd-grounding
+description: Optionally read surface depth when it will change the next physical action.
+---
+
+This skill provides a tool for measuring depth at a target point. When you need it, you can call `measure_surface_points`. For example, you have identified the bowl rim but need its height to decide how far to lower the gripper. Use RGB images to identify the object and select visible surface pixels.
+
+Use one pixel per call on the latest observation. Choose `main` or `wrist` and give integer `pixel_uv` coordinates in that RGB image, with the origin at the top left, u increasing right and v down. For example: `{"camera":"wrist","pixel_uv":[110,130]}`.
+
+For RoboDojo, choose `head`, `left_wrist` or `right_wrist` instead. `point_base_m` uses RoboDojo's shared **scene frame**, exactly as `eef_position` and `move_to`: +X from the left arm toward the right, +Y forward, +Z up. Use init's tabletop height in this frame; do not subtract an arm-base position. The base-frame description below applies to LIBERO.
+
+Select one visible surface pixel on the original image with `measure_surface_points`. The tool returns two views of the same RGB observation: first the full camera image at its original resolution, then an automatic enlargement of the area around your selected pixel. Both show a hollow red ring around the same point. Check the task landmarks in the full image and inspect the surface inside the ring in the enlargement. Use the full image for all pixel coordinates, including corrections. If the point is misplaced, select a new pixel on the full image and inspect the new preview. You may revise as often as needed. If the point is correct, call `confirm_surface_point` with its `point_id` to read its 3D surface position and depth. Only the latest point on the current observation can be confirmed. If the target is clear without depth, act using RGB.
+
+For a grasp, choose how the fingers will close on the object. Select the actual grasp point: the visible location you intend to align the gripper's tool centre point (TCP) with at closure. In the marked preview, check that the centre of the red ring is on that grasp point. If it is elsewhere on the object, revise the selection before confirming.
+
+After confirmation, `point_base_m = [X, Y, Z]` gives the **absolute position of the visible surface point** in metres, relative to the robot's mounting base. +X is forward into the workspace, +Y is left when facing +X, and +Z is up. Both cameras return coordinates in this same frame. The third component is the surface height relative to the base. `optical_depth_m` measures depth along the selected camera's forward axis.
+
+Compare the point with the measured `eef_position` in the same frame to judge the horizontal displacement and height. You can also select and measure a placement point. For a task such as "place A on B", choose the centre of B's usable supporting surface. The placement point specifies where the centre of the held object's base should land. After grasping, account for the horizontal offset between that centre and the gripper's EEF when choosing the target EEF position. In the marked full image, verify that the centre of the red ring lies on the material at the centre of the intended support. If it falls on the rim, off-centre, or on a neighbouring surface, revise the point before confirming. If the centre is occluded, use a view where you can see it. Use the confirmed X and Y to locate the placement site, and choose an approach height above its Z allowing clearance for the gripper and held object. Choose the gripper pose and clearance for the task; the measured XYZ describes only the selected surface pixel. An `unknown` result has no usable 3D position.
+
+Verify physical effects using the images already returned: after closing and lifting, check whether the object moved with the gripper. After releasing and withdrawing, check where it settled. Reaching a coordinate or obtaining a depth reading alone does not establish a grasp or placement. Stop when the environment reports task success.

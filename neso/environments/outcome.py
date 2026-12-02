@@ -12,6 +12,8 @@ import time
 from contextlib import contextmanager
 from copy import deepcopy
 
+ROBODOJO_EVAL_MAX_ACTIONS = 240
+
 
 def _number(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -77,6 +79,9 @@ class Outcome:
         # This is returned in the outcome, never through public MCP metadata.
         if episode_config is not None:
             self.value.update(deepcopy(episode_config))
+            if (episode_config.get("environment") == "robodojo" and
+                    episode_config.get("init_kwargs", {}).get("evaluation") is True):
+                self.value["max_actions"] = ROBODOJO_EVAL_MAX_ACTIONS
         self.active_move = None
         self.previous_metrics = None
         self._records = []
@@ -154,6 +159,8 @@ class Outcome:
             raise RuntimeError("Overlapping environment movements")
         if self.value["finalized"]:
             raise RuntimeError("Episode has been finalized")
+        if self.value.get("max_actions") is not None and self.value["num_moves"] >= self.value["max_actions"]:
+            raise RuntimeError("Episode action limit reached")
         if self.value["state_error"]:
             raise RuntimeError("Task state evaluation failed: " + self.value["state_error"])
         if not self.value["initialized"]:

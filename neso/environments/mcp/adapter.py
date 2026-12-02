@@ -117,7 +117,7 @@ class BaseFrameEnvironment:
 
     def get_base_camera_calibration(self, images):
         cameras = deepcopy(self.native.get_camera_calibration(images))
-        origin = self._libero_base()
+        origin = self.native.get_scene_origin() if self.environment == "RoboDojo" else self._libero_base()
         for camera in cameras.values():
             transform = np.asarray(camera.pop("T_world_from_optical"), dtype=float)
             transform[:3, 3] -= origin

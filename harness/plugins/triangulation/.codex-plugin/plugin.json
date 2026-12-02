@@ -1,0 +1,10 @@
+{
+  "name": "triangulation",
+  "version": "2.2.0",
+  "description": "Triangulate corresponding pixels in two synchronized RGB views.",
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "hooks": [
+    "./hooks/triangulation.json"
+  ]
+}

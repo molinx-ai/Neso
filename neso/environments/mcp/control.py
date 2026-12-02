@@ -201,8 +201,11 @@ class EEFControl:
             target[side] = (position, rotation, opening)
         self._native_action(target)
         if estimate_steps := getattr(self.env, "estimate_gripper_steps", None):
-            side, = grippers
-            travel_steps = estimate_steps(target[side][2], period)
+            if len(self.arms) == 1:
+                side, = grippers
+                travel_steps = estimate_steps(target[side][2], period)
+            else:
+                travel_steps = max(estimate_steps(target[side][2], period, side=side) for side in grippers)
             return self._execute(target for _ in range(travel_steps + FINAL_HOLD_STEPS))
         return self._execute(self._gripper_references(measured, target, grippers, period))
 
@@ -475,11 +478,12 @@ STEREO_KEY = "neso/stereo"
 STEREO_SCHEMA = "neso-stereo-v2"
 
 
-def bind_stereo_capture(observation, cameras):
+def bind_stereo_capture(observation, cameras, *, frame="base"):
     """Seal RGB-only calibration. v2 explicitly uses the public robot base frame."""
     import numpy as np
 
-    for name in ("main", "wrist"):
+    names = ("head", "left_wrist", "right_wrist") if frame == "scene" else ("main", "wrist")
+    for name in names:
         camera = cameras[name]
         image = observation["images"][name]
         if (image["height"], image["width"]) != (camera["height"], camera["width"]):
@@ -489,18 +493,19 @@ def bind_stereo_capture(observation, cameras):
         if (K.shape != (3, 3) or T.shape != (4, 4) or not np.isfinite(K).all()
                 or not np.isfinite(T).all() or abs(np.linalg.det(K)) < 1e-12):
             raise ValueError("Invalid public stereo calibration")
-    return {"schema": STEREO_SCHEMA, "status": "available", "frame": "base",
+    return {"schema": STEREO_SCHEMA, "status": "available", "frame": frame,
             "observation_id": uuid.uuid4().hex, "observation_sha256": observation_digest(observation),
             "cameras": cameras,
             "pixel_convention": "raw top-left [u,v]; u right, v down; optical +Z forward"}
 
 
-def bind_camera_capture(observation, cameras):
+def bind_camera_capture(observation, cameras, *, frame="base"):
     """Bind calibrated cameras to the synchronized RGB and depth images."""
     import numpy as np
 
     oid = uuid.uuid4().hex
-    for name in ("main", "wrist"):
+    names = ("head", "left_wrist", "right_wrist") if frame == "scene" else ("main", "wrist")
+    for name in names:
         camera = cameras[name]
         shape = (camera["height"], camera["width"])
         for key in (name, name + "_depth"):
@@ -513,6 +518,7 @@ def bind_camera_capture(observation, cameras):
                 or not np.isfinite(T).all() or abs(np.linalg.det(K)) < 1e-12):
             raise ValueError("Invalid public camera calibration")
     return {"schema": CAPTURE_SCHEMA, "status": "available", "observation_id": oid,
+            **({"frame": frame} if frame != "base" else {}),
             "observation_sha256": observation_digest(observation), "cameras": cameras,
             "pixel_convention": "raw top-left [u,v]; u right, v down; optical +Z forward"}
 
@@ -529,26 +535,36 @@ def capture_observation(env, control, info):
     result = encode_observation(
         {"state": control.state_dict(observation["state"]), "images": observation["images"]}, images,
     )
+    frame = {"frame": "scene"} if getattr(env, "environment", None) == "RoboDojo" else {}
+    plugin = os.environ.get("NESO_GEOMETRY_PLUGIN")
+    cameras = None
     if getattr(env, "enable_depth", False) and hasattr(env, "get_camera_calibration"):
         try:
-            capture = bind_camera_capture(result, env.get_base_camera_calibration(observation["images"]))
+            cameras = env.get_base_camera_calibration(observation["images"])
+            capture = bind_camera_capture(result, cameras, **frame)
         except Exception as error:
             # Preserve RGB/state and successful native execution if optional
             # geometry is unavailable. The Plugin reports an enhancement warning.
             capture = {"schema": CAPTURE_SCHEMA, "status": "unavailable",
                        "reason": type(error).__name__ + ": " + str(error)}
-        if os.environ.get("NESO_GEOMETRY_PLUGIN") == "rgbd-grounding":
+        if plugin in {"rgbd-grounding", "rgbd-triangulation"}:
             capture["rgb_only_receipt"] = True
         result["_meta"] = {CAPTURE_KEY: capture}
     # Raw does not attach stereo calibration, even with a dataset stereo flag.
-    elif (getattr(env, "enable_stereo", False)
-          and os.environ.get("NESO_GEOMETRY_PLUGIN") == "triangulation"):
+    if (getattr(env, "enable_stereo", False)
+          and plugin in {"triangulation", "rgbd-triangulation"}
+          and (not getattr(env, "enable_depth", False) or plugin == "rgbd-triangulation")):
         try:
-            capture = bind_stereo_capture(result, env.get_base_camera_calibration(observation["images"]))
+            if cameras is None:
+                cameras = env.get_base_camera_calibration(observation["images"])
+            capture = bind_stereo_capture(result, cameras, **frame)
+            depth_capture = result.get("_meta", {}).get(CAPTURE_KEY, {})
+            if depth_capture.get("status") == "available":
+                capture["observation_id"] = depth_capture["observation_id"]
         except Exception as error:
             capture = {"schema": STEREO_SCHEMA, "status": "unavailable",
                        "reason": type(error).__name__ + ": " + str(error)}
-        result["_meta"] = {STEREO_KEY: capture}
+        result.setdefault("_meta", {})[STEREO_KEY] = capture
     info["images"] = images
     return result
 

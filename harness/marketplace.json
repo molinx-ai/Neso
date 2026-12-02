@@ -1,0 +1,106 @@
+{
+  "name": "robot-plugins",
+  "interface": {
+    "displayName": "Robot plugins"
+  },
+  "plugins": [
+    {
+      "name": "rgbd-grounding",
+      "source": {
+        "source": "local",
+        "path": "./harness/plugins/rgbd-grounding"
+      },
+      "category": "Productivity",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "extensions": {
+        "neso": {
+          "environments": [
+            "libero",
+            "robodojo"
+          ],
+          "requires": [
+            "observation.rgb.v1",
+            "observation.depth.v1",
+            "observation.calibration.v1",
+            "robot.state.v1"
+          ],
+          "provides": [
+            "geometry.surface-pixel.v1"
+          ],
+          "tools": [
+            "measure_surface_points",
+            "confirm_surface_point"
+          ],
+          "skills": [
+            "skills/rgbd-grounding/SKILL.md"
+          ],
+          "native_presentation": false,
+          "kind": "capability",
+          "module": "modules/rgbd-grounding",
+          "configure": false,
+          "package": {
+            "include": {
+              "harness/common/robot_common_runtime": "robot_common_runtime",
+              "harness/common/launch.py": "launch.py",
+              "harness/common/inject_skill.py": "inject_skill.py",
+              "harness/common/requirements.lock": "requirements.lock"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "triangulation",
+      "source": {
+        "source": "local",
+        "path": "./harness/plugins/triangulation"
+      },
+      "category": "Productivity",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "extensions": {
+        "neso": {
+          "kind": "capability",
+          "environments": [
+            "libero",
+            "robodojo"
+          ],
+          "requires": [
+            "observation.rgb.v1",
+            "observation.calibration.v1"
+          ],
+          "provides": [
+            "geometry.triangulated-point.v1"
+          ],
+          "tools": [
+            "triangulate_point"
+          ],
+          "skills": [
+            "skills/triangulation/SKILL.md"
+          ],
+          "native_presentation": true,
+          "module": "modules/triangulation",
+          "configure": false,
+          "package": {
+            "include": {
+              "harness/common/robot_common_runtime": "robot_common_runtime",
+              "harness/common/launch.py": "launch.py",
+              "harness/common/inject_skill.py": "inject_skill.py",
+              "harness/common/requirements.lock": "requirements.lock"
+            }
+          },
+          "validates_arguments": true,
+          "coordinate_contract": {
+            "main_uv_wrist_uv": "integer original-image pixels [u,v], 0 <= u < width, 0 <= v < height, u right/v down",
+            "point_base_m": "public action frame, metres (LIBERO base; RoboDojo scene)"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -11,7 +11,8 @@ import shutil
 import signal
 import sys
 
-from .plugins.registry import assemble_plugin, native_hook_paths, registered
+from .pipelines import get_pipeline
+from .plugins.registry import assemble_capabilities, native_hook_paths, selection
 
 
 async def command(argv, *, cwd, env, timeout=120):
@@ -102,7 +103,7 @@ class RobotCodexHarness:
                         raise
 
     async def prepare(self, directory, endpoint, *, pipeline="raw", instruction="",
-                      adapter_session=None):
+                      adapter_session=None, robodojo_evaluation=False):
         directory = Path(directory).resolve()
         home, workdir = directory / "codex-home", directory / "workspace"
         home.mkdir(mode=0o700)
@@ -112,7 +113,7 @@ class RobotCodexHarness:
         if self.auth_file:
             write_private(home / "auth.json", Path(self.auth_file).expanduser().read_text())
         settings = [f"model = {json.dumps(self.model)}", 'approval_policy = "never"',
-                    'sandbox_mode = "read-only"']
+                    'sandbox_mode = "read-only"', 'web_search = "disabled"']
         if self.reasoning_effort is not None:
             settings.append(f"model_reasoning_effort = {json.dumps(self.reasoning_effort)}")
         if self.adapter_url:
@@ -134,9 +135,10 @@ class RobotCodexHarness:
         write_private(home / "config.toml", "\n".join(settings) + "\n")
         expected_hooks, installs = [], []
         for name in plugins:
-            source, _, manifest = registered(name)
+            modules = get_pipeline(pipeline).modules
             bundle = directory / "plugins" / name
-            assemble_plugin(source, bundle)
+            assemble_capabilities(selection(modules), bundle)
+            manifest = json.loads((bundle / ".codex-plugin/plugin.json").read_text())
             receipt = json.loads((bundle / "package_receipt.json").read_text())
             await command([self.codex, "plugin", "marketplace", "add", bundle, "--json"], cwd=workdir, env=env)
             result = json.loads(await command([self.codex, "plugin", "add", receipt["selector"], "--json"],
@@ -160,8 +162,9 @@ class RobotCodexHarness:
                 descriptor = {"schema": "robot-capabilities-v1", "pipeline": "robot-capabilities",
                               "state_dir": str(workdir / ".harness/robot-capabilities"),
                               "session_id": directory.name, "mcp_url": endpoint["mcp_url"],
-                              "mcp_token": endpoint["mcp_token"], "modules": [pipeline],
-                              "options": {}, "task": {"instruction": instruction},
+                              "mcp_token": endpoint["mcp_token"], "modules": list(modules),
+                              "options": {}, "task": {"instruction": instruction,
+                                  **({"environment": "robodojo"} if robodojo_evaluation else {})},
                               "tool_timeout": self.tool_timeout}
                 write_private(home / "robot/robot-capabilities.json", json.dumps(descriptor))
                 with (home / "config.toml").open("a") as stream:
@@ -179,19 +182,39 @@ class RobotCodexHarness:
         (directory / "plugins.json").write_text(json.dumps(installs, indent=2) + "\n")
         return home, workdir, env
 
-    async def run(self, directory, endpoint, prompt, *, pipeline="raw", timeout=1800):
+    async def run(self, directory, endpoint, prompt, *, pipeline="raw", timeout=None,
+                  robodojo_evaluation=False, stop_event=None):
+        if timeout is None and not robodojo_evaluation:
+            timeout = 1800
         try:
             async with self.adapter_session() as sid:
                 home, workdir, env = await self.prepare(directory, endpoint, pipeline=pipeline,
                                                        instruction=prompt,
-                                                       adapter_session=sid)
+                                                       adapter_session=sid, robodojo_evaluation=robodojo_evaluation)
                 launch = [self.codex, "exec", "--skip-git-repo-check", "--json", prompt]
+                if robodojo_evaluation:
+                    launch.extend(["--disable", "shell_tool"])
                 with (Path(directory) / "codex.jsonl").open("wb") as stdout, \
                         (Path(directory) / "codex.stderr.log").open("wb") as stderr:
                     process = await asyncio.create_subprocess_exec(
                         *launch,
                         cwd=workdir, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
                     try:
+                        if stop_event is not None:
+                            exited = asyncio.create_task(process.wait())
+                            stopped = asyncio.create_task(stop_event.wait())
+                            try:
+                                done, _ = await asyncio.wait((exited, stopped), timeout=timeout,
+                                                             return_when=asyncio.FIRST_COMPLETED)
+                                if exited in done:
+                                    return exited.result()
+                                if stopped in done:
+                                    return None
+                                raise TimeoutError("Codex episode timed out")
+                            finally:
+                                exited.cancel()
+                                stopped.cancel()
+                                await asyncio.gather(exited, stopped, return_exceptions=True)
                         return await asyncio.wait_for(process.wait(), timeout)
                     finally:
                         await stop_process(process)

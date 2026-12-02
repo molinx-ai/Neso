@@ -379,7 +379,8 @@ def observation_schema(info):
                         "type": "object",
                         "properties": {"schema": {"const": "neso-stereo-v2"}},
                         "oneOf": [
-                            {"properties": {"status": {"const": "available"}, "frame": {"const": "base"}},
+                            {"properties": {"status": {"const": "available"},
+                                            "frame": {"const": "scene" if info.get("position_frame") == "scene" else "base"}},
                              "required": ["schema", "status", "frame", "observation_id", "observation_sha256", "cameras"]},
                             {"properties": {"status": {"const": "unavailable"}, "reason": {"type": "string"}},
                              "required": ["schema", "status", "reason"]},
@@ -396,6 +397,7 @@ def observation_schema(info):
                             "cameras": {"type": "object"},
                             "pixel_convention": {"type": "string"},
                             "rgb_only_receipt": {"const": True},
+                            **({"frame": {"const": "scene"}} if info.get("position_frame") == "scene" else {}),
                             "reason": {"type": "string"},
                         },
                         "oneOf": [

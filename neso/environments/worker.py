@@ -71,6 +71,7 @@ class EnvironmentWorker:
         self.process = None
         self.initialized = False
         self.operation_lock = asyncio.Lock()
+        self.action_budget_reached = asyncio.Event()
         self.sealed = False
         self.current_turn_id = None
         self.last_robot_tool_turn = 0
@@ -172,7 +173,13 @@ class EnvironmentWorker:
             self._require_initialized()
             if operation == "get_environment_info":
                 return public_environment_info(self._mcp_info())
-            return await self.process.call(operation, arguments, context={"turn_id": self.current_turn_id})
+            try:
+                return await self.process.call(operation, arguments, context={"turn_id": self.current_turn_id})
+            finally:
+                if operation in ACTION_TOOLS:
+                    state = self.process._outcome or {}
+                    if state.get("max_actions") is not None and state["num_moves"] >= state["max_actions"]:
+                        self.action_budget_reached.set()
 
 
     async def _initialize_environment(self, on_first_observation=None):

@@ -3,6 +3,7 @@
 # Adapted from MolinxScale at 7f7f9b2b (Apache-2.0).
 
 import argparse
+import math
 from copy import deepcopy
 import re
 import sys
@@ -90,6 +91,18 @@ def track_physics_steps(env):
     env.sim_step = step
 
 
+def _configure_depth(config):
+    """Enable optical-axis depth only for the selected RGBD episode."""
+    config.eval_cfg.observation.vision.depth = True
+    for annotators in config.camera.annotator.values():
+        if annotators.get("enabled", False):
+            annotators["slime_depth_capture"] = {"type": "distance_to_image_plane", "device": "cpu"}
+
+
+def _cpu_array(value):
+    return np.asarray(value.detach().cpu().numpy() if hasattr(value, "detach") else value)
+
+
 def create_runtime(args):
     if sys.version_info[:2] != (3, 11):
         raise RuntimeError("RoboDojo Isaac Sim 5.1 requires Python 3.11")
@@ -129,6 +142,8 @@ def create_runtime(args):
         })
         config, eval_num = process_config(config, task_name=args.task)
         config = process_randomization(config)
+        if getattr(args, "enable_depth", False):
+            _configure_depth(config)
         config.sim.scene.num_envs = num_envs
         # Native CPU geometry and predicate feedback must share a device.
         # Rendering and PhysX retain their independently configured GPU device.
@@ -143,6 +158,8 @@ def create_runtime(args):
             env = eval_env.create_eval_env(config, app)
         finally:
             eval_env.WsModelClient = client_type
+        if getattr(args, "evaluation", False):
+            env.step_lim = math.inf
         prepare_reward_layout(env.reward_manager.func_parser)
         from ..tasks.robodojo.rules.contacts import install_contact_reporting
 
@@ -259,6 +276,7 @@ class RoboDojo(SimRobotEnvironment):
         "finger pads. Its local +X points toward the fingertips and local Y follows the opening axis."
     )
     fps = 25
+    gripper_travel_per_second = 1.6
     image_key_map = {key: key for key in ("head", "left_wrist", "right_wrist")}
     image_descriptions: ClassVar[dict[str, str]] = {
         "head": "Head/main camera viewing the shared tabletop workspace from the robot side.",
@@ -282,6 +300,7 @@ class RoboDojo(SimRobotEnvironment):
             runtime, app = create_runtime(SimpleNamespace(
                 root=first.robodojo_root, task=first.task, eval_seed=first.eval_seed,
                 device_id=first.device_id, num_envs=len(backends), process_config=first.process_config,
+                evaluation=first.evaluation, enable_depth=first.enable_depth,
             ))
         try:
             with first._runtime_context():
@@ -295,7 +314,7 @@ class RoboDojo(SimRobotEnvironment):
             with first._runtime_context():
                 for backend in backends:
                     backend.build_task_runtime()
-                from ..tasks.robodojo.physical import warmup
+                from ..tasks.robodojo.common import warmup
 
                 warmup(runtime)
                 if snapshot := task.get("task_snapshot"):
@@ -339,6 +358,9 @@ class RoboDojo(SimRobotEnvironment):
         *,
         action_space: ActionSpace | None = None,
         process_config: dict | None = None,
+        evaluation: bool = False,
+        enable_depth: bool = False,
+        enable_stereo: bool = False,
     ):
         """Configure an ARX X5 task from ROBODOJO_ROOT; reset starts Isaac Sim.
 
@@ -349,6 +371,13 @@ class RoboDojo(SimRobotEnvironment):
             process_config: v6 physical feedback settings (lift_height in metres), or reward_mode=native_benchmark.
         """
         self._configure_action_space(action_space)
+        if any(type(flag) is not bool for flag in (evaluation, enable_depth, enable_stereo)):
+            raise ValueError("Evaluation and sensor flags must be booleans")
+        self.evaluation = evaluation
+        self.enable_depth, self.enable_stereo = enable_depth, enable_stereo
+        self.image_modalities = {name + "_depth": "depth" for name in self.image_key_map} if enable_depth else {}
+        if evaluation:
+            self.estimate_gripper_steps = self._estimate_gripper_steps
         from ..tasks.robodojo import NATIVE_BENCHMARK_TASKS, TASKS, normalize_process_config
 
         self.process_config = normalize_process_config(process_config or {})
@@ -393,6 +422,27 @@ class RoboDojo(SimRobotEnvironment):
         if len(command) != 14:
             raise ValueError("Expected a 14-value applied RoboDojo joint command")
         return {"left": float(command[6]), "right": float(command[13])}
+
+    def _estimate_gripper_steps(self, target, period, *, side):
+        """Budget the slower finger and the last applied actuator command, as for LIBERO."""
+        with self._runtime_context():
+            manager = self.env.robot_manager
+            robot = manager.get_robot_by_arm_name(f"{side}_arm")
+            value = manager.get_end_effector_real_val(robot, env_idx_list=[self.env_index])
+            fingers = np.asarray(value[self.env_index], dtype=float)
+            if fingers.shape != (2,) or not np.isfinite(fingers).all():
+                raise ValueError("Invalid ARX X5 finger positions")
+            mimic = robot.gripper_move["mimic"]
+            low, high = robot.gripper_scale
+            primary = np.array([fingers[0], (fingers[1] - mimic[2]) / mimic[1]])
+            openings = np.clip((primary - low) / (high - low), 0., 1.)
+            if robot.gripper_move["sign"] != 1:
+                openings = 1. - openings
+        commanded = self.restored_gripper_targets
+        if commanded is not None:
+            openings = (*openings, commanded[side])
+        distance = max(abs(target - opening) for opening in openings)
+        return math.ceil(distance / (self.gripper_travel_per_second * period))
 
     def get_gripper_openings_m(self):
         self._require_ready()
@@ -528,7 +578,8 @@ class RoboDojo(SimRobotEnvironment):
                 if self.env is None:
                     self.env, self._app = create_runtime(SimpleNamespace(
                         root=self.robodojo_root, task=self.task, eval_seed=self.eval_seed, device_id=self.device_id,
-                        process_config=self.process_config,
+                        process_config=self.process_config, evaluation=self.evaluation,
+                        enable_depth=self.enable_depth,
                     ))
                     self.fps = float(self.env.obs_manager.collect_freq)
                 if index not in self.env.seed_manager.seed_list:
@@ -637,9 +688,55 @@ class RoboDojo(SimRobotEnvironment):
                 if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] < 3:
                     raise ValueError(f"Invalid RoboDojo RGB capture: {camera}")
                 images[camera.removeprefix("cam_")] = np.ascontiguousarray(rgb[..., :3]).copy()
+                if self.enable_depth:
+                    depth = np.asarray(value["depth"], dtype=np.float32)
+                    if depth.shape != rgb.shape[:2]:
+                        raise ValueError(f"RoboDojo depth/RGB dimensions differ: {camera}")
+                    # NPY transport requires finite positive samples. Missing renderer
+                    # samples remain outside the plugin's reliable range and return unknown.
+                    depth = np.where(np.isfinite(depth) & (depth > 0), depth, np.finfo(np.float32).max)
+                    images[camera.removeprefix("cam_") + "_depth"] = np.ascontiguousarray(depth).copy()
         if not images:
             raise RuntimeError("RoboDojo returned no RGB cameras")
         return images
+
+    def get_scene_origin(self):
+        """World translation removed by native is_relative=True EEF feedback."""
+        self._require_ready()
+        with self._runtime_context():
+            origin = _cpu_array(self.env.sim.scene.env_origins[self.env_index]).astype(float)
+        if origin.shape != (3,) or not np.isfinite(origin).all():
+            raise ValueError("Invalid RoboDojo environment origin")
+        return origin
+
+    def get_camera_calibration(self, images):
+        """Read the rendered camera prims at the current capture, including wrist motion."""
+        from scipy.spatial.transform import Rotation
+
+        self._require_ready()
+        if not (self.enable_depth or self.enable_stereo):
+            raise ValueError("RoboDojo camera calibration was not enabled")
+        result = {}
+        with self._runtime_context():
+            manager, index = self.env.camera_manager, self.env_index
+            for native_name, camera in zip(manager.camera_names[index], manager.cameras[index], strict=True):
+                name = native_name.removeprefix("cam_")
+                height, width = images[name].shape[:2]
+                if tuple(camera.get_resolution()) != (width, height):
+                    raise ValueError(f"RoboDojo calibration/RGB dimensions differ: {name}")
+                # The camera's own API accounts for both apertures and the actual
+                # child prim. ROS optical axes are +X right, +Y down, +Z forward.
+                K = _cpu_array(camera.get_intrinsics_matrix()).astype(float)
+                position, quaternion = map(_cpu_array, camera.get_world_pose(camera_axes="ros"))
+                if (K.shape != (3, 3) or position.shape != (3,) or quaternion.shape != (4,)
+                        or not all(np.isfinite(v).all() for v in (K, position, quaternion))):
+                    raise ValueError(f"Invalid RoboDojo camera calibration: {name}")
+                transform = np.eye(4)
+                transform[:3, :3] = Rotation.from_quat(quaternion[[1, 2, 3, 0]]).as_matrix()
+                transform[:3, 3] = position
+                result[name] = {"width": width, "height": height, "K": K.tolist(),
+                                "T_world_from_optical": transform.tolist()}
+        return result
 
     def close(self):
         """Release the native simulator and Isaac application."""

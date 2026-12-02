@@ -7,6 +7,7 @@ from collections import defaultdict
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -29,6 +30,8 @@ def load_tasks(path, pipeline=None):
             metadata = row.get("metadata", {})
             profile = get_pipeline(pipeline or metadata.get("pipeline") or "raw")
             task = profile.configure_task(validate_task(metadata["robot"]))
+            if task["environment"] == "robodojo":
+                task["init_kwargs"]["evaluation"] = True
             tasks.append({"prompt": prompt, "task": task, "pipeline": profile.name, "line": line_number})
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"{path}:{line_number}: {exc}") from exc
@@ -46,9 +49,15 @@ def summarize(results):
 
     def counts(rows):
         successes = sum(row["status"] == "completed" and row.get("task_success") is True for row in rows)
-        return {"episodes": len(rows), "completed": sum(row["status"] == "completed" for row in rows),
-                "errors": sum(row["status"] != "completed" for row in rows), "successes": successes,
-                "success_rate": successes / len(rows) if rows else None}
+        result = {"episodes": len(rows), "completed": sum(row["status"] == "completed" for row in rows),
+                  "errors": sum(row["status"] != "completed" for row in rows), "successes": successes,
+                  "success_rate": successes / len(rows) if rows else None}
+        dojo = [row for row in rows if row["task"]["environment"] == "robodojo"]
+        if dojo:
+            scores = [row["robodojo_score"] for row in dojo if row.get("robodojo_score") is not None]
+            result.update(robodojo_score_count=len(scores), robodojo_score_missing=len(dojo) - len(scores),
+                          robodojo_score_mean=sum(scores) / len(scores) if scores else None)
+        return result
 
     return {**counts(results), "groups": [dict(environment=key[0], suite=key[1], task=key[2], pipeline=key[3],
                                                 **counts(rows)) for key, rows in sorted(groups.items())]}
@@ -60,7 +69,21 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-async def evaluate_episode(item, directory, harness, *, simulator_python=None, timeout=1800,
+def robodojo_score(outcome):
+    verdict = outcome.get("terminal_verdict") or {}
+    if (outcome.get("environment") != "robodojo" or verdict.get("terminal") is not True or
+            verdict.get("source") != "RoboDojo RewardManager.get_reward(final_check=True)"):
+        return None
+    success = verdict.get("task_success")
+    if type(success) is not bool or outcome.get("task_success") is not success:
+        return None
+    if success:
+        return 100.0
+    score = (verdict.get("evidence") or {}).get("native_score")
+    return float(score) if type(score) in (int, float) and math.isfinite(score) and 0 <= score <= 100 else None
+
+
+async def evaluate_episode(item, directory, harness, *, simulator_python=None, timeout=None,
                            worker_factory=None):
     if worker_factory is None:
         from ..environments.worker import EnvironmentWorker
@@ -71,18 +94,28 @@ async def evaluate_episode(item, directory, harness, *, simulator_python=None, t
     worker = worker_factory(item["task"], directory.name, bind_host="127.0.0.1", public_host="127.0.0.1",
                             simulator_python=simulator_python, simulator_env_vars=dict(profile.mcp.env_vars))
     result = {**item, "episode_id": directory.name, "status": "error", "task_success": False}
+    robodojo = item["task"]["environment"] == "robodojo"
+    if robodojo:
+        result["robodojo_score"] = None
+    elif timeout is None:
+        timeout = 1800
     started = time.monotonic()
     try:
         async with asyncio.timeout(timeout):
             endpoint = await worker.start_service()
             result["codex_exit_code"] = await harness.run(directory, endpoint, item["prompt"],
-                pipeline=item["pipeline"], timeout=timeout)
+                pipeline=item["pipeline"], timeout=timeout,
+                **({"robodojo_evaluation": True, "stop_event": worker.action_budget_reached} if robodojo else {}))
+            if robodojo and result["codex_exit_code"] is None:
+                result["termination_reason"] = "action_limit"
             outcome = await worker.finalize(include_process_rewards=True)
             write_json(directory / "outcome.json", outcome)
             result.update(task_success=bool(outcome["task_success"]),
                           ever_task_success=bool(outcome["ever_task_success"]),
                           num_moves=outcome["num_moves"], num_steps=outcome["num_steps"],
                           peak_progress=outcome["peak_progress"])
+            if robodojo:
+                result["robodojo_score"] = robodojo_score(outcome)
             if result["codex_exit_code"]:
                 raise RuntimeError(f"Codex exited with status {result['codex_exit_code']}; see codex.stderr.log")
             result["status"] = "completed"

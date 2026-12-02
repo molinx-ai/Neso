@@ -1,0 +1,6 @@
+# Python 3.12; install once. No backend/simulator/video-encoder dependencies.
+mcp==2.3.0
+jsonschema==4.26.0
+numpy==1.26.4
+Pillow==12.3.0
+scipy==1.17.1

@@ -1,0 +1,10 @@
+{
+  "name": "rgbd-grounding",
+  "version": "11.1.0",
+  "description": "Optional depth at selected visible surface pixels.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "hooks": [
+    "./hooks/rgbd-grounding.json"
+  ]
+}

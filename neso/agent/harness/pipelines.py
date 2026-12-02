@@ -1,4 +1,4 @@
-"""Raw MCP or one opt-in LIBERO geometry capability per episode."""
+"""Raw MCP or explicitly selected geometry capabilities per episode."""
 from __future__ import annotations
 
 from copy import copy, deepcopy
@@ -73,6 +73,8 @@ class PipelineProfile:
 
     @property
     def plugins(self):
+        if self.name == "rgbd-triangulation":
+            return ("rgbd-grounding", "triangulation")
         return (self.plugin,) if self.plugin else ()
 
     @property
@@ -89,6 +91,8 @@ class PipelineProfile:
 
     @property
     def skills(self):
+        if self.name == "rgbd-triangulation":
+            return tuple(f"$rgbd-triangulation:{name}" for name in self.plugins)
         return (f"${self.plugin}:{self.plugin}",) if self.plugin else ()
 
     @property
@@ -99,8 +103,8 @@ class PipelineProfile:
         return [cap.summary() for cap in selection(self.modules)]
 
     def validate(self):
-        if self.name not in {"raw", "rgbd-grounding", "triangulation"}:
-            raise ValueError("Select raw, rgbd-grounding or triangulation (one pipeline only)")
+        if self.name not in {"raw", "rgbd-grounding", "triangulation", "rgbd-triangulation"}:
+            raise ValueError("Select raw, rgbd-grounding, triangulation or rgbd-triangulation")
         self.mcp.validate()
         if self.plugin:
             from .plugins.registry import selection
@@ -108,18 +112,20 @@ class PipelineProfile:
         return self
 
     def supports_environment(self, environment):
-        return not self.plugin or environment_key(environment) == "libero"
+        if self.name == "rgbd-triangulation":
+            return environment_key(environment) == "robodojo"
+        return not self.plugin or environment_key(environment) in {"libero", "robodojo"}
 
     def configure_task(self, task):
         self.validate()
         configured = deepcopy(task)
         configured["init_kwargs"].update(deepcopy(dict(self.mcp.init_kwargs)))
         if not self.supports_environment(configured["environment"]):
-            raise ValueError(f"{self.name} supports LIBERO only")
+            raise ValueError(f"{self.name} supports LIBERO and RoboDojo only")
         if self.plugin:
             configured["init_kwargs"].update(
-                enable_depth=self.name == "rgbd-grounding",
-                enable_stereo=self.name == "triangulation",
+                enable_depth="rgbd-grounding" in self.plugins,
+                enable_stereo="triangulation" in self.plugins,
             )
         return validate_task(configured)
 
@@ -136,6 +142,8 @@ PIPELINES = {
     # Only the selected episode's simulator receives RGB stereo calibration.
     "triangulation": PipelineProfile(name="triangulation", mcp=MCPLaunchConfig(
         env_vars=(("NESO_GEOMETRY_PLUGIN", "triangulation"),))),
+    "rgbd-triangulation": PipelineProfile(name="rgbd-triangulation", mcp=MCPLaunchConfig(
+        env_vars=(("NESO_GEOMETRY_PLUGIN", "rgbd-triangulation"),))),
 }
 
 
