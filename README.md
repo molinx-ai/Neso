@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://molinx.com/research/neso/"><b>🌐 Homepage</b></a>
   &nbsp;|&nbsp;
-  <a href="https://arxiv.org/abs/2612.02557"><b>📄 Paper</b></a>
+  <a href="https://arxiv.org/abs/2612.02557"><b>📄 Technical Report</b></a>
   &nbsp;|&nbsp;
   <a href="https://huggingface.co/collections/molinx-ai/neso"><b>🤗 Hugging Face</b></a>
 </p>
@@ -144,7 +144,7 @@ Scores (%) are rounded to one decimal as in report Figure 9. The reported LiveCo
 
 </details>
 
-See the [technical report](https://arxiv.org/abs/2612.02557) for evaluation protocols and limitations, and the [project homepage](https://molinx.com/research/neso/) for robot demonstrations.
+See the [Technical Report](https://arxiv.org/abs/2612.02557) for evaluation protocols and limitations, and the [project homepage](https://molinx.com/research/neso/) for robot demonstrations.
 
 ## Installation
 
