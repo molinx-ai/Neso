@@ -2,8 +2,8 @@
   <img src="./assets/neso-logo.png" alt="Neso" width="600">
 </h1>
 
-<p align="center"><em>Unlocking Robot-Use Capability in LLMs Efficiently via Reinforcement Learning</em></p>
-<p align="center">MolinX Team</p>
+<p align="center"><em><b>Unlocking Robot-Use Capability in LLMs Efficiently via Reinforcement Learning</b></em></p>
+<p align="center"><i>MolinX Team</i></p>
 
 <p align="center">
   <a href="https://molinx.com/research/neso/"><b>🌐 Homepage</b></a>
@@ -12,6 +12,14 @@
   &nbsp;|&nbsp;
   <a href="https://huggingface.co/collections/molinx-ai/neso"><b>🤗 Hugging Face</b></a>
 </p>
+
+<div align="center">
+  <video
+    src="https://github.com/molinx-ai/.assets/raw/refs/heads/main/videos/neso_real_robot_demo_full.webm"
+    width="800"
+    controls>
+  </video>
+</div>
 
 ![Neso overview](./assets/neso-overview.png)
 
