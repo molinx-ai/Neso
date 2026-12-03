@@ -15,7 +15,7 @@
 
 <div align="center">
   <video
-    src="https://github.com/molinx-ai/.assets/raw/refs/heads/main/videos/neso_real_robot_demo_full.webm"
+    src="https://github.com/user-attachments/assets/835dc2ae-38a6-4e00-bcc3-837349332756"
     width="800"
     controls>
   </video>
