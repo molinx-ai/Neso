@@ -13,10 +13,10 @@
   <a href="https://huggingface.co/collections/molinx-ai/neso"><b>🤗 Hugging Face</b></a>
 </p>
 
-
 <div align="center">
   <video
-    src="https://github.com/user-attachments/assets/1df77bfe-9534-4cee-bfa9-f5b2136689af"
+    src="https://github.com/user-attachments/assets/1fe94c18-422e-4e0f-9e0d-1c49006917f1"
+
     width="800"
     controls>
   </video>
