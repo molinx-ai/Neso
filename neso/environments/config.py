@@ -46,6 +46,10 @@ def validate_task(data, *, local_mcp=False):
         "reset_kwargs": json.loads(json.dumps(reset_kwargs, allow_nan=False)),
         "objective": objective,
     }
+    if "max_actions" in data:
+        if type(data["max_actions"]) is not int or data["max_actions"] <= 0:
+            raise ValueError("robot.max_actions must be a positive integer")
+        result["max_actions"] = data["max_actions"]
     if "execution" in data:
         raise ValueError("robot.execution has been removed; put robot_type in init_kwargs")
     if "task_snapshot" in data:

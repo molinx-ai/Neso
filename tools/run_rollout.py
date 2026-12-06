@@ -21,7 +21,9 @@ def main():
     parser.add_argument("--pipeline", choices=("raw", "triangulation", "rgbd-grounding"))
     parser.add_argument("--repeat", type=int, default=1, help="Repeat each fixed initial state (does not change seeds)")
     parser.add_argument("--concurrency", type=int, default=1)
-    parser.add_argument("--timeout", type=float, default=1800, help="Per-episode seconds, including simulator startup")
+    parser.add_argument("--timeout", type=float,
+                        help="Optional per-episode seconds; default: unlimited for LIBERO, 1800 for RoboDojo")
+    parser.add_argument("--seed", type=int, default=1234, help="Task-prompt template selection seed")
     parser.add_argument("--tool-timeout", type=float, default=300,
                         help="Codex MCP call and geometry plugin transport timeout in seconds")
     parser.add_argument("--context-length", type=int, default=65536)
@@ -31,7 +33,7 @@ def main():
         if args.reasoning_effort not in REASONING_EFFORTS:
             parser.error("Neso --reasoning-effort must be low, medium, or xhigh (4B supports medium only)")
     if (args.repeat < 1 or args.concurrency < 1 or args.context_length < 1
-            or not math.isfinite(args.timeout) or args.timeout <= 0
+            or (args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0))
             or not math.isfinite(args.tool_timeout) or not 0 < args.tool_timeout <= 3600):
         parser.error("Counts/context must be positive; timeouts must be finite; tool timeout must be <= 3600")
     try:

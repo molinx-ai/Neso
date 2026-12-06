@@ -314,7 +314,7 @@ python -m tools.run_rollout --tasks datasets/libero-4x10x50.jsonl \
   --auth-file "$HOME/.codex/auth.json"
 ```
 
-The runner creates and closes each episode's simulator, MCP server and temporary Codex home; **do not start a separate MCP server for rollout**. Output directories must be new. Common options are `--concurrency 1`, `--repeat 1`, `--timeout 1800`, `--tool-timeout 300`, and `--reasoning-effort medium`. Run `python -m tools.run_rollout --help` for all parameters.
+The runner creates and closes each episode's simulator, MCP server and temporary Codex home; **do not start a separate MCP server for rollout**. Output directories must be new. Common options are `--concurrency 1`, `--repeat 1`, `--tool-timeout 300`, and `--reasoning-effort medium`. Run `python -m tools.run_rollout --help` for all parameters.
 
 #### RoboDojo and geometry plugins
 

@@ -14,9 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-from aiohttp import web
+from aiohttp import web, ClientSession, ClientTimeout, ClientError
 from neso.agent.adapters import DEFAULT_REASONING_EFFORT
 from neso.agent.adapters.processing import load_tokenizer
+from neso.rollout import libero_model_settings
 
 from neso.agent.recorder import EpisodeIndexer, EpisodeRecorder
 
@@ -110,15 +111,17 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
         end = reason or ("interactive_session_error" if sid in adapter.turn_failures else "interactive_session_closed")
         recorder.finalize(sid, {"episode_termination": end})
 
-    def open_session(sid, *, thread_id=None):
+    def open_session(sid, *, thread_id=None, settings=None):
         if recorder is not None:
             recorder.start(sid, task="Codex App / CLI",
                            metadata={"thread_id": thread_id} if thread_id is not None else None)
         adapter.open_session(
             sid, max_context_tokens=context_length,
-            sampling_defaults=sampling,
+            sampling_defaults=settings["sampling_defaults"] if settings else sampling,
             apply_chat_template_kwargs={"reasoning_effort": DEFAULT_REASONING_EFFORT},
         )
+        if settings:
+            adapter.store[sid].thinking_budget = settings["thinking_budget"]
         if recorder is not None:
             async def complete_tool_turn(tool_results):
                 recorder.complete_turn(sid, None, tool_results=tool_results)
@@ -198,9 +201,37 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
             session.timer = loop.call_at(session.expires_at, expire_session, sid)
         return sid
 
+    async def checked_libero_settings():
+        # Called once by the rollout runner before dispatching its episodes.
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=10)) as client:
+                async with client.get(upstream + "/get_server_info") as response:
+                    response.raise_for_status()
+                    info = await response.json()
+        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+            raise web.HTTPBadGateway(text=f"Cannot inspect SGLang configuration: {exc}") from exc
+        server = info.get("server_args", info) if isinstance(info, dict) else {}
+        if not isinstance(server, dict):
+            raise web.HTTPBadGateway(text="Invalid SGLang server configuration")
+        if (server.get("enable_strict_thinking") is not True or server.get("grammar_backend") != "xgrammar"
+                or server.get("disable_overlap_schedule") is not True):
+            raise web.HTTPBadRequest(text="LIBERO thinking budget requires SGLang --enable-strict-thinking "
+                                     "--grammar-backend xgrammar --disable-overlap-schedule")
+        settings = libero_model_settings()
+        if not set(settings["sampling_defaults"]["stop_token_ids"]) <= set(adapter.tokenizer.all_special_ids):
+            raise web.HTTPBadRequest(text="Checkpoint stop-token IDs do not match the LIBERO baseline")
+        return settings
+
     async def create_rollout_session(request):
+        try:
+            options = await request.json() if request.can_read_body else {}
+        except ValueError:
+            raise web.HTTPBadRequest(text="Expected a JSON object") from None
+        if not isinstance(options, dict) or options.keys() - {"evaluation"} or options.get("evaluation") not in (None, "libero"):
+            raise web.HTTPBadRequest(text="evaluation must be libero or omitted")
+        settings = libero_model_settings() if options.get("evaluation") == "libero" else None
         sid = ROLLOUT_SESSION_PREFIX + uuid.uuid4().hex
-        locks[sid] = open_session(sid)
+        locks[sid] = open_session(sid, settings=settings)
         return web.json_response({"session_id": sid}, status=201)
 
     async def delete_rollout_session(request):
@@ -281,6 +312,7 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
                                   "supported_reasoning_efforts": adapter.reasoning_efforts,
                                   "session_ttl": session_ttl,
                                   "max_context_images": max_context_images,
+                                  "libero_evaluation": await checked_libero_settings() if request.query.get("evaluation") == "libero" else None,
                                   "packages": versions})
 
     adapter.app.router.add_get("/neso/info", inference_info)

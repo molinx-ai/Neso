@@ -409,7 +409,7 @@ async def call_multimodal_generate(
     from ..trajectory import MultimodalTurnRecord, TurnRecord
 
     snapshot = {k: v for k, v in multimodal.items() if k != "image_data"} if multimodal else None
-    budget = getattr(adapter.rollout_args, "codex_thinking_budget", 0)
+    budget = getattr(session, "thinking_budget", getattr(adapter.rollout_args, "codex_thinking_budget", 0))
     thinking = ThinkingBudget(adapter.tokenizer, budget, prompt_ids) if budget else None
     async with GenerationTransport(adapter, multimodal, session_id, thinking=thinking) as transport:
         # Concurrent turns share the real adapter, never its temporary URL.
