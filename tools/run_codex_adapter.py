@@ -213,10 +213,9 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
         server = info.get("server_args", info) if isinstance(info, dict) else {}
         if not isinstance(server, dict):
             raise web.HTTPBadGateway(text="Invalid SGLang server configuration")
-        if (server.get("enable_strict_thinking") is not True or server.get("grammar_backend") != "xgrammar"
-                or server.get("disable_overlap_schedule") is not True):
+        if server.get("enable_strict_thinking") is not True or server.get("grammar_backend") != "xgrammar":
             raise web.HTTPBadRequest(text="LIBERO thinking budget requires SGLang --enable-strict-thinking "
-                                     "--grammar-backend xgrammar --disable-overlap-schedule")
+                                     "--grammar-backend xgrammar")
         settings = libero_model_settings()
         if not set(settings["sampling_defaults"]["stop_token_ids"]) <= set(adapter.tokenizer.all_special_ids):
             raise web.HTTPBadRequest(text="Checkpoint stop-token IDs do not match the LIBERO baseline")

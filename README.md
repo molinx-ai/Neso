@@ -244,7 +244,8 @@ pip install -e '.[adapter]'
 pip install --no-deps -e ./third_party/slime
 python -m sglang.launch_server \
   --model-path /path/to/neso-checkpoint --served-model-name Neso \
-  --host 127.0.0.1 --port 18000 --context-length 65536
+  --host 127.0.0.1 --port 18000 --context-length 65536 \
+  --enable-strict-thinking --grammar-backend xgrammar
 ```
 
 In another terminal, start the adapter with the same checkpoint:
