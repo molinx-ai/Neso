@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=1, help="Repeat each fixed initial state (does not change seeds)")
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--timeout", type=float,
-                        help="Optional per-episode seconds; default: unlimited for LIBERO, 1800 for RoboDojo")
+                        help="Optional per-episode seconds; default: unlimited for LIBERO and RoboDojo")
     parser.add_argument("--seed", type=int, default=1234, help="Task-prompt template selection seed")
     parser.add_argument("--tool-timeout", type=float, default=300,
                         help="Codex MCP call and geometry plugin transport timeout in seconds")

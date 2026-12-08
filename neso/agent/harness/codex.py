@@ -64,7 +64,7 @@ class RobotCodexHarness:
         self.reasoning_effort = reasoning_effort
 
     @asynccontextmanager
-    async def adapter_session(self, *, libero_evaluation=False):
+    async def adapter_session(self, *, evaluation=None):
         """Own one adapter session for the complete rollout, including failed startup."""
         if not self.adapter_url:
             yield None
@@ -74,7 +74,7 @@ class RobotCodexHarness:
         url = self.adapter_url.rstrip("/").removesuffix("/v1") + "/neso/rollout-sessions"
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as client:
             async def register():
-                async with client.post(url, json={"evaluation": "libero"} if libero_evaluation else {}) as response:
+                async with client.post(url, json={"evaluation": evaluation} if evaluation else {}) as response:
                     if response.status >= 400:
                         raise ValueError(f"Adapter rejected rollout session ({response.status}): {await response.text()}")
                     response.raise_for_status()
@@ -116,7 +116,7 @@ class RobotCodexHarness:
             write_private(home / "auth.json", Path(self.auth_file).expanduser().read_text())
         settings = [f"model = {json.dumps(self.model)}", 'approval_policy = "never"',
                     'sandbox_mode = "read-only"', 'web_search = "disabled"']
-        effort = self.reasoning_effort or ("medium" if libero_evaluation else None)
+        effort = self.reasoning_effort or ("medium" if libero_evaluation or robodojo_evaluation else None)
         if effort is not None:
             settings.append(f"model_reasoning_effort = {json.dumps(effort)}")
         if self.adapter_url:
@@ -124,7 +124,6 @@ class RobotCodexHarness:
                          f"model_auto_compact_token_limit = {int(self.context_length * .875)}",
                          '[model_providers.molinx]', 'name = "MolinX"',
                          f'base_url = {json.dumps(self.adapter_url.rstrip("/").removesuffix("/v1") + "/v1")}',
-                         f'model_catalog_url = {json.dumps(self.adapter_url.rstrip("/").removesuffix("/v1") + "/codex/models")}',
                          f'experimental_bearer_token = {json.dumps(adapter_session or "neso-local")}',
                          'wire_api = "responses"', 'requires_openai_auth = false']
         if libero_evaluation:
@@ -134,7 +133,7 @@ class RobotCodexHarness:
             settings += ([] if libero_evaluation else ['[features]']) + ['plugins = true', 'remote_plugin = false']
         if pipeline == "raw":
             settings += ['[mcp_servers.robot]', f'url = {json.dumps(endpoint["mcp_url"])}',
-                         'required = true', f'tool_timeout_sec = {self.tool_timeout}',
+                         'required = true', 'startup_timeout_sec = 120', f'tool_timeout_sec = {self.tool_timeout}',
                          'default_tools_approval_mode = "approve"', '[mcp_servers.robot.http_headers]',
                          f'Authorization = {json.dumps("Bearer " + endpoint["mcp_token"])}']
         write_private(home / "config.toml", "\n".join(settings) + "\n")
@@ -190,7 +189,8 @@ class RobotCodexHarness:
     async def run(self, directory, endpoint, prompt, *, pipeline="raw", timeout=None,
                   robodojo_evaluation=False, libero_evaluation=False, stop_event=None):
         try:
-            async with self.adapter_session(libero_evaluation=libero_evaluation) as sid:
+            evaluation = "libero" if libero_evaluation else "robodojo" if robodojo_evaluation else None
+            async with self.adapter_session(evaluation=evaluation) as sid:
                 home, workdir, env = await self.prepare(directory, endpoint, pipeline=pipeline,
                                                        instruction=prompt,
                                                        adapter_session=sid, robodojo_evaluation=robodojo_evaluation,

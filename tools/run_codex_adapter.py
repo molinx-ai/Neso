@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from aiohttp import web, ClientSession, ClientTimeout, ClientError
 from neso.agent.adapters import DEFAULT_REASONING_EFFORT
 from neso.agent.adapters.processing import load_tokenizer
-from neso.rollout import libero_model_settings
+from neso.rollout import evaluation_model_settings
 
 from neso.agent.recorder import EpisodeIndexer, EpisodeRecorder
 
@@ -73,12 +73,15 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
               image_cache_bytes=None, image_preprocess_cache_bytes=None,
               max_new_tokens=16384, temperature=1.0, stop_token_ids=None,
               session_ttl=300, max_context_images=512):
+    if type(context_length) is not int or context_length <= 8:
+        raise ValueError("context_length must exceed the 8-token reserve")
+    max_context_tokens = context_length - 8
     if type(max_context_images) is not int or max_context_images < 1:
         raise ValueError("max_context_images must be a positive integer")
     if not math.isfinite(session_ttl) or session_ttl < 0:
         raise ValueError("session_ttl must be finite and nonnegative")
     from neso.agent.adapters.responses import MultimodalResponsesAdapter
-    from neso.agent.adapters.catalog import install_model_catalog
+    from neso.agent.adapters.models import install_models_proxy
 
     run_id = "codex-" + uuid.uuid4().hex
 
@@ -116,7 +119,7 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
             recorder.start(sid, task="Codex App / CLI",
                            metadata={"thread_id": thread_id} if thread_id is not None else None)
         adapter.open_session(
-            sid, max_context_tokens=context_length,
+            sid, max_context_tokens=max_context_tokens,
             sampling_defaults=settings["sampling_defaults"] if settings else sampling,
             apply_chat_template_kwargs={"reasoning_effort": DEFAULT_REASONING_EFFORT},
         )
@@ -201,7 +204,7 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
             session.timer = loop.call_at(session.expires_at, expire_session, sid)
         return sid
 
-    async def checked_libero_settings():
+    async def checked_evaluation_settings():
         # Called once by the rollout runner before dispatching its episodes.
         try:
             async with ClientSession(timeout=ClientTimeout(total=10)) as client:
@@ -214,11 +217,11 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
         if not isinstance(server, dict):
             raise web.HTTPBadGateway(text="Invalid SGLang server configuration")
         if server.get("enable_strict_thinking") is not True or server.get("grammar_backend") != "xgrammar":
-            raise web.HTTPBadRequest(text="LIBERO thinking budget requires SGLang --enable-strict-thinking "
+            raise web.HTTPBadRequest(text="LIBERO/RoboDojo thinking budget requires SGLang --enable-strict-thinking "
                                      "--grammar-backend xgrammar")
-        settings = libero_model_settings()
+        settings = evaluation_model_settings()
         if not set(settings["sampling_defaults"]["stop_token_ids"]) <= set(adapter.tokenizer.all_special_ids):
-            raise web.HTTPBadRequest(text="Checkpoint stop-token IDs do not match the LIBERO baseline")
+            raise web.HTTPBadRequest(text="Checkpoint stop-token IDs do not match the evaluation baseline")
         return settings
 
     async def create_rollout_session(request):
@@ -226,9 +229,9 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
             options = await request.json() if request.can_read_body else {}
         except ValueError:
             raise web.HTTPBadRequest(text="Expected a JSON object") from None
-        if not isinstance(options, dict) or options.keys() - {"evaluation"} or options.get("evaluation") not in (None, "libero"):
-            raise web.HTTPBadRequest(text="evaluation must be libero or omitted")
-        settings = libero_model_settings() if options.get("evaluation") == "libero" else None
+        if not isinstance(options, dict) or options.keys() - {"evaluation"} or options.get("evaluation") not in (None, "libero", "robodojo"):
+            raise web.HTTPBadRequest(text="evaluation must be libero, robodojo or omitted")
+        settings = evaluation_model_settings() if options.get("evaluation") else None
         sid = ROLLOUT_SESSION_PREFIX + uuid.uuid4().hex
         locks[sid] = open_session(sid, settings=settings)
         return web.json_response({"session_id": sid}, status=201)
@@ -305,19 +308,21 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
                 versions[name] = importlib.metadata.version(name)
             except importlib.metadata.PackageNotFoundError:
                 pass
+        settings = await checked_evaluation_settings() if request.query.get("evaluation") in ("libero", "robodojo") else None
         return web.json_response({"checkpoint": str(checkpoint), "context_length": context_length,
+                                  "max_context_tokens": max_context_tokens,
                                   "sampling_defaults": sampling, "config_sha256": fingerprints,
                                   "default_reasoning_effort": DEFAULT_REASONING_EFFORT,
                                   "supported_reasoning_efforts": adapter.reasoning_efforts,
                                   "session_ttl": session_ttl,
                                   "max_context_images": max_context_images,
-                                  "libero_evaluation": await checked_libero_settings() if request.query.get("evaluation") == "libero" else None,
+                                  "libero_evaluation": settings, "robodojo_evaluation": settings,
                                   "packages": versions})
 
     adapter.app.router.add_get("/neso/info", inference_info)
     adapter.app.router.add_post("/neso/rollout-sessions", create_rollout_session)
     adapter.app.router.add_delete("/neso/rollout-sessions/{sid}", delete_rollout_session)
-    install_model_catalog(adapter.app, upstream, context_length, reasoning_efforts=adapter.reasoning_efforts)
+    install_models_proxy(adapter.app, upstream)
     return adapter.app
 
 
@@ -326,7 +331,8 @@ def main():
     parser.add_argument("--hf-checkpoint", required=True)
     parser.add_argument("--sglang-url", default="http://127.0.0.1:18000",
                         help="SGLang inference URL (default: %(default)s)")
-    parser.add_argument("--context-length", type=int, required=True)
+    parser.add_argument("--context-length", type=int, required=True,
+                        help="SGLang context window; the adapter reserves 8 tokens")
     parser.add_argument("--host", default="127.0.0.1", help="Adapter listen address (default: %(default)s)")
     parser.add_argument("--port", type=int, default=18001, help="Adapter listen port (default: %(default)s)")
     parser.add_argument("--record-dir", help="Dedicated interactive Viewer directory")
@@ -345,8 +351,8 @@ def main():
     options = parser.parse_args()
     if options.max_context_images < 1:
         parser.error("max-context-images must be positive")
-    if options.context_length <= 0:
-        parser.error("--context-length must be positive")
+    if options.context_length <= 8:
+        parser.error("--context-length must exceed the 8-token reserve")
     if not math.isfinite(options.session_ttl) or options.session_ttl < 0:
         parser.error("session-ttl must be finite and nonnegative")
     if options.max_new_tokens <= 0 or not math.isfinite(options.temperature) or options.temperature < 0:

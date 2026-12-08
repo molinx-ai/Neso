@@ -167,13 +167,12 @@ model_auto_compact_token_limit = 57344
 [model_providers.molinx]
 name = "MolinX"
 base_url = "http://127.0.0.1:18001/v1"
-model_catalog_url = "http://127.0.0.1:18001/codex/models"
 experimental_bearer_token = "neso-local"
 wire_api = "responses"
 requires_openai_auth = false
 ```
 
-Open Codex CLI/App and give it the task instruction, starting with `robot.init`. The request model ID is `Neso`; SGLang's `--served-model-name Neso-4B` or `Neso-27B` changes its display name. The `neso-local` token is a catalog-discovery placeholder, not authentication. Remove a conflicting local `model_catalog_json` setting if the remote catalog is not shown.
+Open Codex CLI/App with the configuration above and give it the task instruction. Ask it to call `robot.init` once before controlling the robot.
 
 | Model | Reasoning effort | Default |
 | --- | --- | --- |
@@ -225,7 +224,7 @@ The runner creates and closes each episode's simulator, MCP server and temporary
 {"prompt":"Stack the blocks.","metadata":{"pipeline":"rgbd-triangulation","robot":{"environment":"robodojo","init_kwargs":{"task":"stack_blocks","eval_seed":0,"process_config":{"reward_mode":"native_benchmark"}},"reset_kwargs":{"layout_index":0}}}}
 ```
 
-Save your RoboDojo rows to a JSONL file and pass it with `--tasks`; omit `--pipeline` to retain each row's choice. The runner enables the required depth/stereo sensors and installs the selected geometry capabilities. RoboDojo evaluation disables shell tools and stops at 240 counted actions; the episode timeout still applies.
+Save your RoboDojo rows to a JSONL file and pass it with `--tasks`; omit `--pipeline` to retain each row's choice. The runner enables the required depth/stereo sensors and installs the selected geometry capabilities. RoboDojo evaluation disables shell tools and stops at 240 counted actions; an episode timeout applies only when explicitly configured.
 
 Build portable geometry plugins with `python -m tools.build_codex_plugins --output plugins-built`. Optional positional IDs select `triangulation` or `rgbd-grounding`. Interactive use also requires a private `$CODEX_HOME/robot/robot-capabilities.json` [connection descriptor](./harness/common/robot_common_runtime/config.py) and matching simulator sensor flags; rollout configures these automatically.
 

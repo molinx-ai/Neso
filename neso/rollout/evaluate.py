@@ -15,7 +15,7 @@ import time
 
 from ..agent.harness.pipelines import get_pipeline
 from ..environments.config import validate_task
-from . import LIBERO_MAX_ACTIONS, libero_model_settings
+from . import LIBERO_MAX_ACTIONS, evaluation_model_settings
 
 
 def load_tasks(path, pipeline=None, *, seed=1234):
@@ -107,8 +107,6 @@ async def evaluate_episode(item, directory, harness, *, simulator_python=None, t
     robodojo = item["task"]["environment"] == "robodojo"
     if robodojo:
         result["robodojo_score"] = None
-        if timeout is None:
-            timeout = 1800
     started = time.monotonic()
     try:
         async with asyncio.timeout(timeout):
@@ -149,7 +147,7 @@ async def run(args):
     from ..agent.harness.codex import RobotCodexHarness, command
 
     tasks = load_tasks(args.tasks, args.pipeline, seed=args.seed)
-    has_libero = any(item["task"]["environment"] == "libero" for item in tasks)
+    environments = sorted({item["task"]["environment"] for item in tasks})
     harness = RobotCodexHarness(codex=args.codex, model=args.model, adapter_url=args.adapter_url,
                                auth_file=args.auth_file, context_length=args.context_length,
                                tool_timeout=args.tool_timeout, reasoning_effort=args.reasoning_effort)
@@ -162,7 +160,7 @@ async def run(args):
         import aiohttp
         url = args.adapter_url.rstrip("/").removesuffix("/v1") + "/neso/info"
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as client:
-            async with client.get(url, params={"evaluation": "libero"} if has_libero else {}) as response:
+            async with client.get(url, params={"evaluation": environments[0]}) as response:
                 if response.status >= 400:
                     raise ValueError(f"Adapter preflight failed ({response.status}): {await response.text()}")
                 response.raise_for_status()
@@ -170,10 +168,10 @@ async def run(args):
         if args.reasoning_effort is not None and args.reasoning_effort not in adapter_info["supported_reasoning_efforts"]:
             raise ValueError(f"Adapter does not support reasoning effort {args.reasoning_effort!r}; "
                              f"supported: {adapter_info['supported_reasoning_efforts']}")
-        if has_libero:
-            settings = adapter_info.get("libero_evaluation") or {}
-            if settings != libero_model_settings():
-                raise ValueError("Adapter does not advertise the required LIBERO evaluation defaults; restart the updated adapter")
+        for environment in environments:
+            settings = adapter_info.get(f"{environment}_evaluation") or {}
+            if settings != evaluation_model_settings():
+                raise ValueError(f"Adapter does not advertise the required {environment} evaluation defaults; restart the updated adapter")
     write_json(output / "manifest.json", {
         "schema": "neso-evaluation-v1", "dataset_sha256": hashlib.sha256(args.tasks.read_bytes()).hexdigest(),
         "python": sys.version, "packages": versions, "codex_version": codex_version.strip(),
@@ -182,7 +180,8 @@ async def run(args):
         "repeat": args.repeat, "concurrency": args.concurrency, "timeout": args.timeout,
         "tool_timeout": args.tool_timeout, "context_length": args.context_length,
         "seed": args.seed, "libero_max_actions": LIBERO_MAX_ACTIONS,
-        "libero_model_settings": adapter_info["libero_evaluation"] if args.adapter_url and has_libero else None,
+        "libero_model_settings": adapter_info["libero_evaluation"] if args.adapter_url and "libero" in environments else None,
+        "robodojo_model_settings": adapter_info["robodojo_evaluation"] if args.adapter_url and "robodojo" in environments else None,
         "success_definition": "Final simulator task_success; CLI errors remain in the denominator",
     })
     semaphore, results = asyncio.Semaphore(args.concurrency), []
