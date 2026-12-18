@@ -329,6 +329,14 @@ Scores (%) are rounded to one decimal as in report Figure 9. The reported LiveCo
 
 See the [Technical Report](https://arxiv.org/abs/2612.02557) for evaluation protocols and limitations, and the [project homepage](https://molinx.com/research/neso/) for robot demonstrations.
 
+## Community
+
+Scan either QR code with WeChat to join Neso Discussion Group before December 25, 2026.
+
+<p align="center">
+  <img src="./assets/neso-wechat-group.png" alt="Neso wechat QR code.">
+</p>
+
 ## Acknowledgement
 
 Our Neso is built on top of [Qwen3.5](https://qwen.ai/blog?id=qwen3.5), [Qwen3.8](https://qwen.ai/blog?id=qwen3.8), [slime](https://github.com/THUDM/slime), [LIBERO](https://libero-project.github.io/main.html), [MuJoCo](https://github.com/google-deepmind/mujoco) and [SGLang](https://github.com/sgl-project/sglang). We sincerely appreciate their open-source efforts.
