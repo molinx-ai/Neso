@@ -222,6 +222,12 @@ def share_image_strings(messages, session):
             part["image"] = pool.setdefault(value, value)
 
 
+def wants_sse(request, body):
+    return request.method == "POST" and (
+        body.get("stream") is True or "text/event-stream" in request.headers.get("Accept", "")
+    )
+
+
 async def respond_error(request, body, error, *, in_tok=0, out_tok=0):
     """Emit only an error, never a completed tool call from a failed response.
 
@@ -231,7 +237,7 @@ async def respond_error(request, body, error, *, in_tok=0, out_tok=0):
     """
     detail = {"type": "server_error" if error.retryable else "invalid_request_error",
               "code": error.code, "message": str(error)}
-    stream = body.get("stream") is True or "text/event-stream" in request.headers.get("Accept", "")
+    stream = wants_sse(request, body)
     typed_stream_error = error.code == "context_length_exceeded" or error.retryable
     if not stream or not typed_stream_error:
         status = 503 if error.retryable else 400
@@ -405,6 +411,10 @@ class MultimodalResponsesAdapter(ResponsesAdapter):
         except (ValueError, web.HTTPException) as exc:
             sid = self._session_id(request, {})
             return await self._fail_request(request, {}, sid, ModelRequestError("invalid_request", str(exc)))
+        return await self.run_turn(request, body)
+
+    async def run_turn(self, request, body, *, sid=None):
+        """Run a decoded POST or WebSocket turn through the same adapter pipeline."""
         reasoning = body.get("reasoning")
         if reasoning is not None and not isinstance(reasoning, dict):
             return await respond_error(request, body, ModelRequestError(
@@ -416,7 +426,8 @@ class MultimodalResponsesAdapter(ResponsesAdapter):
             return await respond_error(request, body, ModelRequestError(
                 "invalid_request", f"reasoning.effort must be one of {', '.join(self.reasoning_efforts)}"))
         self._preprocess_body(body)
-        sid = self._session_id(request, body)
+        if sid is None:
+            sid = self._session_id(request, body)
         if sid in self.closed:  # session drained; refuse stragglers
             self.logger.debug("[%s] sid=%s request after session closed", self.log_prefix, sid)
             return await respond_error(request, body, ModelRequestError("session_closed", "Session closed"))
@@ -442,7 +453,7 @@ class MultimodalResponsesAdapter(ResponsesAdapter):
             if callback := self.before_request_callbacks.get(sid):
                 if await callback(self._previous_tool_results(sid, body.get("input"))):
                     reply = self._build_reply(SimpleNamespace(text="", tool_uses=[]), "stop", [], None)
-                    stream = body.get("stream") is True or "text/event-stream" in request.headers.get("Accept", "")
+                    stream = wants_sse(request, body)
                     return await self._respond(request, body, reply, 0, 0, stream)
             if self._check_turn_cap(sid) is not None:
                 raise ModelRequestError("model_turn_limit", "Model request budget exhausted", truncation="turn_limit")
@@ -503,7 +514,7 @@ class MultimodalResponsesAdapter(ResponsesAdapter):
                                        is_compaction=is_compaction_request(body, request.headers))
 
             in_tok, out_tok = len(prompt_ids), len(turn.output_ids)
-            stream = body.get("stream") is True or "text/event-stream" in request.headers.get("Accept", "")
+            stream = wants_sse(request, body)
 
             # Flush completion (or an explicit budget error) before staging the recording.
             # A validated truncated prefix is retained for recording without

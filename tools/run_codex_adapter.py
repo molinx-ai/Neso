@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-from aiohttp import web, ClientSession, ClientTimeout, ClientError
+from aiohttp import web, ClientSession, ClientTimeout, ClientError, WSCloseCode
 from neso.agent.adapters import DEFAULT_REASONING_EFFORT
 from neso.agent.adapters.processing import load_tokenizer
 from neso.rollout import evaluation_model_settings
@@ -81,6 +81,7 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
     if not math.isfinite(session_ttl) or session_ttl < 0:
         raise ValueError("session_ttl must be finite and nonnegative")
     from neso.agent.adapters.responses import MultimodalResponsesAdapter
+    from neso.agent.adapters.responses_ws import serve_responses
     from neso.agent.adapters.models import install_models_proxy
 
     run_id = "codex-" + uuid.uuid4().hex
@@ -108,6 +109,7 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
     closing = {}
     interactive_threads = {}
     interactive_sessions = {}
+    sockets = {}  # WebSocket -> owning rollout, or None for an interactive connection.
     expiry_tasks = set()
 
     def finish_recording(sid, reason=None):
@@ -242,11 +244,12 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
                 or not secrets.compare_digest(request.headers.get("Authorization", ""), "Bearer " + sid)):
             raise web.HTTPForbidden(text="A rollout session requires its own bearer token")
         await close_session(sid)
+        await asyncio.gather(*(ws.close() for ws, owner in sockets.items() if owner == sid))
         return web.Response(status=204)
 
     @web.middleware
     async def route_chat(request, handler):
-        if request.path != "/v1/responses":
+        if request.path != "/v1/responses" or request.method == "GET":
             return await handler(request)
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
         managed_rollout = token.startswith(ROLLOUT_SESSION_PREFIX)
@@ -293,6 +296,49 @@ def build_app(checkpoint, sglang_url, context_length, *, record_dir=None,
                     if isinstance(result, BaseException):
                         raise result
 
+    async def websocket(request):
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+        rollout = token if token.startswith(ROLLOUT_SESSION_PREFIX) else None
+        rollout_lock = locks.get(rollout)
+        if rollout is not None and (rollout_lock is None or rollout in closing):
+            raise web.HTTPGone(text="Rollout session is closed or unknown")
+
+        ws = web.WebSocketResponse(max_msg_size=request.client_max_size, heartbeat=30.0)
+        await ws.prepare(request)
+        sid = None
+
+        async def run_turn(body, *, new_chain):
+            nonlocal sid
+            if rollout_lock is not None:
+                # Serialize with POST on the registered session, including its evaluation settings.
+                async with rollout_lock:
+                    if locks.get(rollout) is not rollout_lock or rollout in closing:
+                        return web.json_response({"error": {
+                            "type": "invalid_request_error", "code": "session_closed", "message": "Rollout session is closed",
+                        }}, status=410)
+                    return await adapter.run_turn(request, body, sid=rollout)
+            if new_chain:
+                # Prompt prefixes, errors and recordings belong to a single response chain.
+                if sid is not None:
+                    await close_session(sid)
+                sid = f"{run_id}-{uuid.uuid4().hex}"
+                locks[sid] = open_session(sid)
+            return await adapter.run_turn(request, body, sid=sid)
+
+        sockets[ws] = rollout
+        try:
+            await serve_responses(ws, run_turn)
+        finally:
+            sockets.pop(ws)
+            if sid is not None:
+                await close_session(sid)
+        return ws
+
+    async def close_sockets(app):
+        await asyncio.gather(*(ws.close(code=WSCloseCode.GOING_AWAY) for ws in sockets))
+
+    adapter.app.router.add_get("/v1/responses", websocket, allow_head=False)
+    adapter.app.on_shutdown.append(close_sockets)
     adapter.app.middlewares.append(route_chat)
     adapter.app.cleanup_ctx.append(session_lifetime)
 

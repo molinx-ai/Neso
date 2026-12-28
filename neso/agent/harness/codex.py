@@ -125,7 +125,7 @@ class RobotCodexHarness:
                          '[model_providers.molinx]', 'name = "MolinX"',
                          f'base_url = {json.dumps(self.adapter_url.rstrip("/").removesuffix("/v1") + "/v1")}',
                          f'experimental_bearer_token = {json.dumps(adapter_session or "neso-local")}',
-                         'wire_api = "responses"', 'requires_openai_auth = false']
+                         'wire_api = "responses"', 'supports_websockets = true', 'requires_openai_auth = false']
         if libero_evaluation:
             settings += ['[features]', 'multi_agent = false']
         plugins = [pipeline] if pipeline != "raw" else []
