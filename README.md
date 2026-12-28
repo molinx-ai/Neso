@@ -169,8 +169,17 @@ name = "MolinX"
 base_url = "http://127.0.0.1:18001/v1"
 experimental_bearer_token = "neso-local"
 wire_api = "responses"
+supports_websockets = true
 requires_openai_auth = false
 ```
+
+The adapter supports `store=false` continuation over WebSocket. On the same connection,
+send the latest `previous_response_id` and only new input items. After reconnecting,
+send the full context without an ID. Omit `supports_websockets` to keep using HTTP.
+After about 30 seconds without incoming data, the adapter sends a WebSocket Ping.
+Clients that answer with Pong can stay idle between turns. If the peer remains
+silent for about 15 more seconds, aiohttp closes the connection. The rollout
+runner still owns the task session.
 
 Open Codex CLI/App with the configuration above and give it the task instruction. Ask it to call `robot.init` once before controlling the robot.
 
@@ -179,7 +188,7 @@ Open Codex CLI/App with the configuration above and give it the task instruction
 | Neso-27B | `low`, `medium`, `xhigh` | `medium` |
 | Neso-4B | `medium` | `medium` |
 
-Adapter defaults: `--max-context-images 512`, `--max-new-tokens 16384`, `--temperature 1.0`. `--record-dir` enables recordings. `--session-ttl 300` clears an interactive session after five minutes without a new request, including an active generation; `0` disables expiry. A later request with full history rebuilds the session. Rollout sessions are closed explicitly. Inspect `/neso/info` for the active configuration.
+Adapter defaults: `--max-context-images 512`, `--max-new-tokens 16384`, `--temperature 1.0`. `--record-dir` enables recordings. `--session-ttl 300` clears an interactive HTTP session after five minutes without a new request, including an active generation; `0` disables expiry. A later request with full history rebuilds the session. Rollout sessions are closed explicitly. Inspect `/neso/info` for the active configuration.
 
 #### Use an existing Codex model
 
