@@ -13,6 +13,10 @@
   <a href="https://huggingface.co/collections/molinx-ai/neso"><b>🤗 Hugging Face</b></a>
 </p>
 
+## Updates
+
+- **December 2026** · ⚡ Introducing [**Neso-Flash**](https://molinx.com/research/neso-flash/), a single model that plans subtasks as a Thinker and acts on live visual feedback as an Actor. [Explore the demos](https://molinx.com/research/neso-flash/#demos) and follow the [Neso-Flash branch](https://github.com/molinx-ai/Neso/tree/neso-flash) for the upcoming paper and code.
+
 <div align="center">
   <video
     src="https://github.com/user-attachments/assets/1fe94c18-422e-4e0f-9e0d-1c49006917f1"
