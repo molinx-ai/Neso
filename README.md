@@ -345,7 +345,7 @@ See the [Technical Report](https://arxiv.org/abs/2612.02557) for evaluation prot
 
 ## Community
 
-Scan either QR code with WeChat to join Neso Discussion Group before December 25, 2026.
+Scan the QR code with WeChat to join Neso Discussion Group before January 7, 2027.
 
 <p align="center">
   <img src="./assets/neso-wechat-group.png" width="500" alt="Neso wechat QR code.">
