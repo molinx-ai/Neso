@@ -15,8 +15,8 @@
 
 ## Updates
 
-- **26.12.31** · ⚡ We released [**Neso-Flash**](https://molinx.com/research/neso-flash/), a single model that plans as a Thinker and acts on visual feedback as an Actor. [Paper (PDF)](https://raw.githubusercontent.com/molinx-ai/Neso/neso-flash/assets/Neso_Flash.pdf) · [Demos](https://molinx.com/research/neso-flash/#demos) · [Release branch](https://github.com/molinx-ai/Neso/tree/neso-flash)
-- **26.11.30** · We released [**Neso**](https://molinx.com/research/neso/), a family of 4B and 27B robot-use agents trained without expert demonstrations. [Paper](https://arxiv.org/abs/2612.02557) · [Models and dataset](https://huggingface.co/collections/molinx-ai/neso)
+- On **December 31, 2026**, we released [**Neso-Flash**](https://molinx.com/research/neso-flash/) and its [Technical Report](https://raw.githubusercontent.com/molinx-ai/Neso/neso-flash/assets/Neso_Flash.pdf), which explains how a single model switches between planning subtasks and acting on visual feedback.
+- On **November 30, 2026**, we released [**Neso**](https://molinx.com/research/neso/) and its [Technical Report](https://arxiv.org/abs/2612.02557), which describes how we trained 4B and 27B models to control robots without expert demonstrations.
 
 <div align="center">
   <video
