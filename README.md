@@ -6,6 +6,8 @@
 <p align="center">
   <a href="https://molinx.com/research/neso-flash/"><b>🌐 Homepage</b></a>
   &nbsp;|&nbsp;
+  <a href="https://raw.githubusercontent.com/molinx-ai/Neso/neso-flash/assets/Neso_Flash.pdf"><b>📄 Paper (PDF)</b></a>
+  &nbsp;|&nbsp;
   <a href="https://molinx.com/research/neso-flash/#demos"><b>🎬 Demos</b></a>
   &nbsp;|&nbsp;
   <a href="https://huggingface.co/collections/molinx-ai/neso"><b>🤗 Hugging Face</b></a>
@@ -17,6 +19,4 @@ Neso-Flash uses one model in two roles. The **Thinker** chooses a subtask, such 
 
 Across 160 LIBERO episodes, Neso-Flash achieved **4.17× the action throughput** of Neso-27B and used **79.1% fewer output tokens per action**. Throughput measures actions per second spent waiting for the model, excluding simulation time. [See the full results](https://molinx.com/research/neso-flash/#results).
 
-## Release status
-
-The [project page](https://molinx.com/research/neso-flash/) and demos are live. The arXiv paper and Neso-Flash code are coming soon. **This branch currently contains the original [Neso](https://github.com/molinx-ai/Neso/tree/main) code.**
+The Neso-Flash code will be released on this branch. The current code is for [Neso](https://github.com/molinx-ai/Neso/tree/main).
