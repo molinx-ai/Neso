@@ -1,1 +1,0 @@
-"""Codex evaluation harness."""

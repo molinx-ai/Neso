@@ -1,3 +1,0 @@
-[
-  "Connect to the configured MCP server `robot` and use its tools to control the robot and complete this task:\n{task}"
-]
